@@ -1,4 +1,4 @@
-import { canonicalIpRuleValue, validateCheckEndpoint, validateRoutingRuleValue } from "../../shared/validation.js";
+import { canonicalIpRuleValue, MAX_DOH_URL_LENGTH, validateCheckEndpoint, validateDohUrl, validateRoutingRuleValue } from "../../shared/validation.js";
 import type {
   AppSettings,
   AuthType,
@@ -71,6 +71,10 @@ const SETTINGS_FIELDS: { [K in keyof AppSettings]?: (value: unknown, key: string
   showXrayWarningOnEnter: booleanField,
   xrayRiskBannerExpanded: booleanField,
   tunDataplaneEnabled: booleanField,
+  dohEnabled: booleanField,
+  // Checked here rather than in storage: a URL Xray and the TUN helper would
+  // both choke on must never reach a running session.
+  dohUrl: (value, key) => dohUrlField(value, key),
   notifyTunnelChanges: booleanField,
   notifyUpdateDownloaded: booleanField,
   notifyStillRunningInTray: booleanField,
@@ -251,6 +255,16 @@ function booleanField(value: unknown, label: string): boolean {
     throw new Error(`${label} must be true or false.`);
   }
   return value;
+}
+
+/** A DNS-over-HTTPS endpoint, stored trimmed. */
+function dohUrlField(value: unknown, label: string): string {
+  const url = stringField(value, label, MAX_DOH_URL_LENGTH).trim();
+  const validation = validateDohUrl(url);
+  if (!validation.ok) {
+    throw new Error(validation.message);
+  }
+  return url;
 }
 
 function stringField(value: unknown, label: string, maxLength: number): string {

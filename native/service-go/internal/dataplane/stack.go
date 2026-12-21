@@ -116,6 +116,10 @@ type Options struct {
 	Policy      *Policy
 	Domains     *DomainCache
 	MTU         uint32
+	// DoH answers intercepted DNS queries over HTTPS when set (see doh.go),
+	// falling back to the resolver the application addressed when it cannot.
+	// Nil keeps the network's own resolver, as before.
+	DoH *DoHResolver
 	// TunnelIPv6Probe asks whether the transport's far end reaches IPv6 (see
 	// reach.go). It runs at start and periodically after. Without one the
 	// tunnel is taken not to, which only costs IPv6 flows a fallback to IPv4.
@@ -149,6 +153,8 @@ type Dataplane struct {
 	adapterFailed atomic.Bool
 	// udpWarnings keeps the UDP diagnostics to one line per destination.
 	udpWarnings logLimiter
+	// dohFallbackLogged keeps the DoH fallback to a single line per session.
+	dohFallbackLogged atomic.Bool
 }
 
 // Start brings the stack up and begins forwarding. The returned Dataplane runs
@@ -933,6 +939,13 @@ func (d *Dataplane) serveDNS(local net.Conn, flow Flow, first []byte) {
 			// would answer with more than an error.
 			continue
 		}
+		if reply, answered := d.answerOverDoH(datagram, query); answered {
+			d.options.Domains.Record(parseDNSAnswers(reply))
+			if _, err := local.Write(reply); err != nil {
+				return
+			}
+			continue
+		}
 		if _, err := remote.WriteTo(datagram, destination); err != nil {
 			return
 		}
@@ -960,6 +973,36 @@ func (d *Dataplane) serveDNS(local net.Conn, flow Flow, first []byte) {
 			return
 		}
 	}
+}
+
+// answerOverDoH asks the DNS-over-HTTPS endpoint for one query and returns
+// the answer to hand back, or false when the endpoint is not configured, is
+// in its retry window after a failure, or could not answer this query. The
+// caller then relays the query to the resolver the application addressed,
+// so an endpoint that is blocked or down costs privacy for a moment rather
+// than the application's name resolution.
+func (d *Dataplane) answerOverDoH(datagram []byte, query dnsExchange) ([]byte, bool) {
+	resolver := d.options.DoH
+	if resolver == nil {
+		return nil, false
+	}
+	now := time.Now()
+	if !resolver.available(now) {
+		return nil, false
+	}
+	response, err := resolver.exchange(context.Background(), datagram)
+	if err == nil {
+		if answer, ok := dohAnswer(query, response); ok {
+			resolver.noteSuccess()
+			return answer, true
+		}
+		err = errors.New("the endpoint answered a different question")
+	}
+	resolver.noteFailure(now)
+	if d.dohFallbackLogged.CompareAndSwap(false, true) {
+		d.options.Log("warning", "DNS-over-HTTPS could not answer; using the network's resolver instead: "+err.Error())
+	}
+	return nil, false
 }
 
 // udpSourceIs reports whether a datagram's source is want, comparing the

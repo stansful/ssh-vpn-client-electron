@@ -19,10 +19,11 @@ import type { SettingsSection } from "../../../types.js";
 /* ---------- Sections ---------- */
 
 /** Local navigation order (also the order of the cards). */
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ["general", "notifications", "appearance", "diagnostics", "updates", "about"];
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ["general", "dns", "notifications", "appearance", "diagnostics", "updates", "about"];
 
 export const SECTION_LABELS: Record<SettingsSection, string> = {
   general: "General",
+  dns: "DNS",
   notifications: "Notifications",
   appearance: "Appearance",
   diagnostics: "Diagnostics",

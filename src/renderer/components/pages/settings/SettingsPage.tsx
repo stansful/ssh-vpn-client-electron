@@ -8,6 +8,7 @@ import { Badge } from "../../ui/index.js";
 import { AboutSection } from "./AboutSection.js";
 import { AppearanceSection } from "./AppearanceSection.js";
 import { DiagnosticsSection } from "./DiagnosticsSection.js";
+import { DnsSection } from "./DnsSection.js";
 import { GeneralSection } from "./GeneralSection.js";
 import { NotificationsSection } from "./NotificationsSection.js";
 import { presentUpdates } from "./settings-model.js";
@@ -71,6 +72,7 @@ export function SettingsPage({ intent }: PageProps): JSX.Element {
 
         <div className="st-sections">
           <GeneralSection settings={settings} save={save} />
+          <DnsSection settings={settings} save={save} />
           <NotificationsSection settings={settings} save={save} />
           <AppearanceSection settings={settings} save={save} />
           <DiagnosticsSection settings={settings} save={save} />

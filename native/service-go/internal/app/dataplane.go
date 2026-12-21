@@ -43,6 +43,13 @@ type DataplaneStartPayload struct {
 	// UDPSupported reports whether the transport can carry datagrams. Xray can;
 	// the SSH connection protocol cannot, and a selected process's UDP is then
 	// dropped rather than leaked.
+	// DoHUrl is the DNS-over-HTTPS endpoint intercepted queries are answered
+	// with, and DoHAddresses the addresses its host resolves to - resolved on
+	// the Electron side, before the capture routes exist. Empty means the
+	// network's own resolver, as before.
+	DoHUrl       string   `json:"dohUrl"`
+	DoHAddresses []string `json:"dohAddresses"`
+
 	UDPSupported bool   `json:"udpSupported"`
 	EnforceIPv6  bool   `json:"enforceIpv6"`
 	AdapterName  string `json:"adapterName"`
@@ -118,6 +125,13 @@ func (a *App) handleStartDataplane(ctx context.Context, command protocol.Command
 		a.dataplane = nil
 	}
 
+	// A DoH endpoint that cannot be used costs the session its privacy, not
+	// its traffic: the dataplane falls back to the network's resolver.
+	doh, dohErr := payload.doh()
+	if dohErr != nil {
+		a.logDiagnostic("warning", "DNS-over-HTTPS is off for this session: "+dohErr.Error())
+	}
+
 	adapterName := strings.TrimSpace(payload.AdapterName)
 	if adapterName == "" {
 		adapterName = defaultAdapterName
@@ -129,6 +143,7 @@ func (a *App) handleStartDataplane(ctx context.Context, command protocol.Command
 		TunnelEndpoint:     endpoint,
 		ProtectedAddresses: protectedAddresses,
 		EnforceIPv6:        payload.EnforceIPv6,
+		DoH:                doh,
 		Log:                a.logDiagnostic,
 		OnFatal:            a.dataplaneFailed,
 	})
@@ -211,6 +226,36 @@ func dataplaneTeardownContext(parent context.Context) (context.Context, context.
 	return context.WithTimeout(context.Background(), dataplaneTeardownTimeout)
 }
 
+// doh reads the endpoint out of the payload. An endpoint without a usable
+// address is refused rather than started: the helper cannot resolve the
+// host itself, so there would be nothing to dial.
+func (p DataplaneStartPayload) doh() (dataplane.DoHConfig, error) {
+	url := strings.TrimSpace(p.DoHUrl)
+	if url == "" {
+		return dataplane.DoHConfig{}, nil
+	}
+	addresses := make([]netip.Addr, 0, len(p.DoHAddresses))
+	for _, raw := range p.DoHAddresses {
+		address, err := netip.ParseAddr(strings.TrimSpace(raw))
+		if err != nil {
+			return dataplane.DoHConfig{}, fmt.Errorf("dohAddresses contains %q: %w", raw, err)
+		}
+		addresses = append(addresses, address.Unmap())
+	}
+	if len(addresses) == 0 {
+		return dataplane.DoHConfig{}, errors.New("the endpoint has no address to dial")
+	}
+	return dataplane.DoHConfig{URL: url, Addresses: addresses}, nil
+}
+
+// dohAddresses are the payload's endpoint addresses, sorted so equal sets
+// give equal signatures.
+func dohAddresses(raw []string) []string {
+	addresses := append([]string(nil), raw...)
+	sort.Strings(addresses)
+	return addresses
+}
+
 func (p DataplaneStartPayload) infrastructureSignature() string {
 	addresses := append([]string(nil), p.ProtectedAddresses...)
 	sort.Strings(addresses)
@@ -225,6 +270,10 @@ func (p DataplaneStartPayload) infrastructureSignature() string {
 		strconv.FormatBool(p.UDPSupported),
 		strings.TrimSpace(p.AdapterName),
 		strings.TrimSpace(p.JournalPath),
+		// The endpoint is read when the dataplane starts, so a change to it is
+		// a restart rather than a policy swap.
+		strings.TrimSpace(p.DoHUrl),
+		strings.Join(dohAddresses(p.DoHAddresses), ","),
 	}, "|")
 }
 

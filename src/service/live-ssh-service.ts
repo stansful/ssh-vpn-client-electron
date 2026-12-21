@@ -18,6 +18,7 @@ import { LocalRoutingEnforcer, RoutingDecisionLog, type LocalRoutingContext } fr
 import { preferredLocalProxyPort, rememberLocalProxyPort } from "./local-proxy-port.js";
 import { NativeProcessAttribution, type ProcessAttribution } from "./process-attribution.js";
 import { NativeDataplaneController, type DataplaneController } from "./native-dataplane.js";
+import { resolveDohEndpoint } from "./doh.js";
 import { buildSelectedRulesWithProcessIps, ProcessRouteLearner, supportsDynamicProcessRouting } from "./process-route-learning.js";
 import {
   errorText,
@@ -355,7 +356,9 @@ export class LiveSshServiceBridge implements ServiceBridge {
         routingRules: update.routingRules,
         routingProxyDomains: update.routingProxyDomains,
         routingDirectDomains: update.routingDirectDomains,
-        checkEndpoint: update.checkEndpoint
+        checkEndpoint: update.checkEndpoint,
+        dohEnabled: update.dohEnabled,
+        dohUrl: update.dohUrl
       };
     }
     const routingGeneration = ++this.routingGeneration;
@@ -1903,6 +1906,16 @@ export class LiveSshServiceBridge implements ServiceBridge {
     const enforcementBeforeStart = { enforced: this.localProcessEnforcement, context: this.localRoutingContext };
     this.localProcessEnforcement = false;
     this.localRoutingContext = undefined;
+    const doh = await resolveDohEndpoint(request.dohEnabled, request.dohUrl);
+    if (generation !== this.processRoutingGeneration || !this.isRoutingStateActive(allowConnecting)) {
+      return false;
+    }
+    if (request.dohEnabled === true && !doh) {
+      this.appendDiagnostic(
+        "warning",
+        "DNS-over-HTTPS is on, but its endpoint could not be prepared; DNS queries go to the network's resolver."
+      );
+    }
     this.tunStartAttempted = true;
     const abort = new AbortController();
     this.tunStartAbort = abort;
@@ -1918,6 +1931,7 @@ export class LiveSshServiceBridge implements ServiceBridge {
         // The SSH connection protocol has no datagram channel, so a selected
         // application's UDP is dropped by the helper rather than leaked. QUIC
         // clients fall back to TCP, which is carried.
+        ...(doh ? { dohUrl: doh.url, dohAddresses: doh.addresses } : {}),
         udpSupported: false,
         enforceIpv6: true,
         adapterName: TUN_ADAPTER_NAME,

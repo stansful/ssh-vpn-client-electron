@@ -66,7 +66,10 @@ type WindowsOptions struct {
 	// protected address is IPv6, because this build cannot compute an IPv6
 	// next hop and would strand the transport.
 	EnforceIPv6 bool
-	Log         func(level string, message string)
+	// DoH is the DNS-over-HTTPS endpoint intercepted queries are answered
+	// with. An empty URL keeps the network's own resolver.
+	DoH DoHConfig
+	Log func(level string, message string)
 	// OnFatal is told, once, when the dataplane stopped on its own - its
 	// adapter failed - after the runner has taken itself down: route watcher,
 	// traffic guard, routes and adapter, as Close does. It is not called for a
@@ -218,6 +221,17 @@ func StartWindows(ctx context.Context, options WindowsOptions) (*Runner, error) 
 
 	tunnel := &Socks5Client{Endpoint: options.TunnelEndpoint}
 	direct := directDialer{winnet.NewInterfaceDialer(internetEgress.InterfaceIndex, internetIndex6)}
+	// A DoH endpoint that cannot be used costs the session its privacy, not
+	// its traffic: the dataplane falls back to the network's resolver.
+	var doh *DoHResolver
+	if options.DoH.URL != "" {
+		resolver, dohErr := NewDoHResolver(options.DoH, direct)
+		if dohErr != nil {
+			log("warning", "DNS-over-HTTPS is off for this session: "+dohErr.Error())
+		} else {
+			doh = resolver
+		}
+	}
 	var probeIPv6 func(ctx context.Context) IPv6Reach
 	if enforceIPv6 {
 		// Only a captured family needs to know whether the tunnel carries it.
@@ -231,6 +245,7 @@ func StartWindows(ctx context.Context, options WindowsOptions) (*Runner, error) 
 		Direct:          direct,
 		Policy:          options.Policy,
 		Domains:         NewDomainCache(0),
+		DoH:             doh,
 		TunnelIPv6Probe: probeIPv6,
 		Log:             log,
 		OnFatal:         fate.reportFailure,

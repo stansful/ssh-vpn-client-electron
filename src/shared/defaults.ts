@@ -44,6 +44,13 @@ export const DEFAULT_CUSTOM_THEME: CustomTheme = {
   border: { r: 216, g: 221, b: 230 }
 };
 
+/**
+ * The DNS-over-HTTPS endpoint used until the user picks another one. Its host
+ * is an address literal, so nothing has to be resolved to reach it - which
+ * matters while the TUN adapter owns the default route.
+ */
+export const DEFAULT_DOH_URL = "https://1.1.1.1/dns-query";
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   customTheme: DEFAULT_CUSTOM_THEME,
@@ -64,6 +71,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showXrayWarningOnEnter: true,
   xrayRiskBannerExpanded: true,
   tunDataplaneEnabled: true,
+  dohEnabled: true,
+  dohUrl: DEFAULT_DOH_URL,
   notifyTunnelChanges: true,
   notifyUpdateDownloaded: true,
   notifyStillRunningInTray: true,

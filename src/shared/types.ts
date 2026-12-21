@@ -185,6 +185,21 @@ export interface AppSettings {
    * opt-in and falls back to the proxy path when it cannot come up.
    */
   tunDataplaneEnabled: boolean;
+  /**
+   * Answers DNS over HTTPS instead of sending the machine's queries to the
+   * resolver its network handed out.
+   *
+   * With the TUN adapter every UDP query is intercepted anyway, so this is
+   * where it is decided what answers them: the dataplane posts the query to
+   * `dohUrl` over the physical interface, and falls back to the network's
+   * resolver when that fails, so a blocked endpoint costs privacy for a
+   * moment rather than the connection. The Xray transport gets the same
+   * endpoint in its own `dns` section. Off means the network's resolver, as
+   * before.
+   */
+  dohEnabled: boolean;
+  /** The RFC 8484 endpoint DoH queries are posted to; see `validateDohUrl`. */
+  dohUrl: string;
   /** Desktop (OS) notification when the tunnel drops, comes back or stops reconnecting. */
   notifyTunnelChanges: boolean;
   /** Desktop notification when an update finished downloading. */
@@ -445,6 +460,10 @@ export interface ConnectRequest {
   /** Mirrors `AppSettings.tunDataplaneEnabled` for this connection. */
   tunDataplaneEnabled?: boolean;
   secrets?: SshServiceSecrets;
+  /** Mirrors `AppSettings.dohEnabled` for this connection. */
+  dohEnabled?: boolean;
+  /** Mirrors `AppSettings.dohUrl` for this connection. */
+  dohUrl?: string;
 }
 
 export interface ProxyConnectRequest {
@@ -454,6 +473,10 @@ export interface ProxyConnectRequest {
   /** Mirrors `AppSettings.tunDataplaneEnabled` for this connection. */
   tunDataplaneEnabled?: boolean;
   routingProxyDomains: string[];
+  /** Mirrors `AppSettings.dohEnabled` for this connection. */
+  dohEnabled?: boolean;
+  /** Mirrors `AppSettings.dohUrl` for this connection. */
+  dohUrl?: string;
   routingDirectDomains: string[];
   checkEndpoint: string;
   secrets: ProxyServiceSecrets;
@@ -466,6 +489,8 @@ export interface RoutingUpdateRequest {
   routingDirectDomains: string[];
   checkEndpoint: string;
   tunDataplaneEnabled?: boolean;
+  dohEnabled?: boolean;
+  dohUrl?: string;
 }
 
 export interface ProxyServiceSecrets {

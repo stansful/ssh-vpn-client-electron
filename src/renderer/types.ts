@@ -1,7 +1,7 @@
 /** Top-level screens, in sidebar order. */
 export type View = "connect" | "routing" | "servers" | "profiles" | "keys" | "activity" | "settings";
 
-export type SettingsSection = "general" | "notifications" | "appearance" | "diagnostics" | "updates" | "about";
+export type SettingsSection = "general" | "dns" | "notifications" | "appearance" | "diagnostics" | "updates" | "about";
 export type RoutingTab = "domains" | "ips" | "apps";
 
 /**

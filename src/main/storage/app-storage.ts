@@ -17,7 +17,7 @@ import {
   RUSSIA_OUTSIDE_DIRECT_LIST_URL,
   STORE_SCHEMA_VERSION
 } from "../../shared/defaults.js";
-import { canonicalIpRuleValue, normalizeProxyProfileName, validateCheckEndpoint, validateSshServerFingerprint } from "../../shared/validation.js";
+import { canonicalIpRuleValue, normalizeProxyProfileName, validateCheckEndpoint, validateDohUrl, validateSshServerFingerprint } from "../../shared/validation.js";
 import { shareLinkHostToAscii } from "../../core/proxy/share-link-fields.js";
 import { isInsecureSecretFallbackAllowed } from "../app/packaged-runtime.js";
 import type {
@@ -1456,6 +1456,11 @@ function normalizeStore(input: AppStore): AppStore {
       showXrayWarningOnEnter: inputSettings.showXrayWarningOnEnter ?? inputSettings.showOpenSourceWarningOnEnter ?? defaults.settings.showXrayWarningOnEnter,
       xrayRiskBannerExpanded: inputSettings.xrayRiskBannerExpanded ?? inputSettings.openSourceRiskBannerExpanded ?? defaults.settings.xrayRiskBannerExpanded,
       tunDataplaneEnabled,
+      // A store written before DoH existed has no opinion about it, so the
+      // default (on) applies; an endpoint that is no longer valid falls back
+      // rather than breaking every connect.
+      dohEnabled: booleanOr(inputSettings.dohEnabled, defaults.settings.dohEnabled),
+      dohUrl: storedDohUrl(inputSettings.dohUrl, defaults.settings.dohUrl),
       notifyTunnelChanges: booleanOr(inputSettings.notifyTunnelChanges, defaults.settings.notifyTunnelChanges),
       notifyUpdateDownloaded: booleanOr(inputSettings.notifyUpdateDownloaded, defaults.settings.notifyUpdateDownloaded),
       notifyStillRunningInTray: booleanOr(inputSettings.notifyStillRunningInTray, defaults.settings.notifyStillRunningInTray),
@@ -1622,6 +1627,15 @@ function migrateSignalColors(theme: CustomTheme, storedSchemaVersion: number): C
     }
   }
   return migrated;
+}
+
+/** A stored DoH endpoint, or the default when it is missing or no longer valid. */
+function storedDohUrl(value: unknown, fallback: string): string {
+  if (typeof value !== "string") {
+    return fallback;
+  }
+  const url = value.trim();
+  return validateDohUrl(url).ok ? url : fallback;
 }
 
 function booleanOr(value: unknown, fallback: boolean): boolean {

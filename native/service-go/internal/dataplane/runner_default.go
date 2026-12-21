@@ -23,6 +23,7 @@ type WindowsOptions struct {
 	TunnelEndpoint     netip.AddrPort
 	ProtectedAddresses []netip.Addr
 	EnforceIPv6        bool
+	DoH                DoHConfig
 	Log                func(level string, message string)
 	OnFatal            func(runner *Runner, cause error)
 }

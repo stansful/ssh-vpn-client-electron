@@ -127,6 +127,16 @@ export interface DataplaneStartRequest {
    * predates the field ignores it.
    */
   directProcesses?: Array<{ pid: number; name: string }>;
+  /**
+   * The DNS-over-HTTPS endpoint the dataplane answers intercepted queries
+   * with. The helper posts each query to it over the physical interface and
+   * falls back to the resolver the application addressed when that fails.
+   * Absent - or with no addresses - means the network's resolver, as before.
+   * A helper that predates the fields ignores them.
+   */
+  dohUrl?: string;
+  /** The addresses the endpoint's host resolves to, resolved before capture. */
+  dohAddresses?: string[];
   /** Whether the active transport can carry datagrams at all. */
   udpSupported: boolean;
   enforceIpv6: boolean;

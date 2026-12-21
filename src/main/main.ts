@@ -1163,6 +1163,13 @@ function registerIpcHandlers(): void {
     if (previousSettings.tunDataplaneEnabled !== nextSettings.tunDataplaneEnabled) {
       void refreshTunEnvironment(true);
     }
+    if (previousSettings.dohEnabled !== nextSettings.dohEnabled || previousSettings.dohUrl !== nextSettings.dohUrl) {
+      // A live session answers DNS from what it was started with: the TUN
+      // dataplane and Xray both read the endpoint at start. Re-applying
+      // routing hands the new one over, and does nothing when nothing is
+      // connected.
+      void applyRoutingConfigurationAfterMutation();
+    }
     return createSnapshot(nextStore);
   });
   handleTrustedIpc(IPC_CHANNELS.updateRoutingMode, async (_event, value: unknown) => {
@@ -1491,6 +1498,8 @@ async function connect(options: ConnectOptions = {}): Promise<boolean> {
     routingDirectDomains: activeRoutingDirectDomains(),
     checkEndpoint: store.settings.checkEndpoint,
     tunDataplaneEnabled: store.settings.tunDataplaneEnabled,
+    dohEnabled: store.settings.dohEnabled,
+    dohUrl: store.settings.dohUrl,
     secrets: storage.resolveServiceSecrets(config)
   };
   return requestTransportIntent(async (generation) => {
@@ -1534,6 +1543,8 @@ async function connectProxy(options: ConnectOptions = {}): Promise<boolean> {
     routingDirectDomains: activeRoutingDirectDomains(),
     checkEndpoint: store.settings.checkEndpoint,
     tunDataplaneEnabled: store.settings.tunDataplaneEnabled,
+    dohEnabled: store.settings.dohEnabled,
+    dohUrl: store.settings.dohUrl,
     secrets: storage.resolveProxySecrets(profile)
   };
   return requestTransportIntent(async (generation) => {
@@ -1805,7 +1816,9 @@ async function applyRoutingConfigurationAfterMutation(): Promise<void> {
       routingProxyDomains: activeRoutingProxyDomains(),
       routingDirectDomains: activeRoutingDirectDomains(),
       checkEndpoint: store.settings.checkEndpoint,
-      tunDataplaneEnabled: store.settings.tunDataplaneEnabled
+      tunDataplaneEnabled: store.settings.tunDataplaneEnabled,
+      dohEnabled: store.settings.dohEnabled,
+      dohUrl: store.settings.dohUrl
     });
   });
 }

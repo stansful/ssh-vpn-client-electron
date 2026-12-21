@@ -219,6 +219,50 @@ export function normalizeRuleValue(type: RoutingRuleType, value: string): string
   return trimmed;
 }
 
+export const MAX_DOH_URL_LENGTH = 512;
+export const DOH_URL_FORMAT_MESSAGE = "Enter a full https:// address, for example https://1.1.1.1/dns-query.";
+
+/**
+ * A DNS-over-HTTPS endpoint (RFC 8484). Xray accepts anything in `dns.servers`
+ * at config-test time and only fails at run time, and the TUN helper would
+ * refuse the whole dataplane, so the shape is checked here: an https URL with a
+ * host, no credentials and no fragment. A path is expected
+ * (`/dns-query`) but not required - some resolvers answer at the root.
+ */
+export function validateDohUrl(value: string): ValidationResult {
+  const input = value.trim();
+  if (!input) {
+    return { ok: false, message: "DNS-over-HTTPS address is required." };
+  }
+  if (input.length > MAX_DOH_URL_LENGTH) {
+    return { ok: false, message: "DNS-over-HTTPS address is too long." };
+  }
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return { ok: false, message: DOH_URL_FORMAT_MESSAGE };
+  }
+  if (url.protocol !== "https:") {
+    return { ok: false, message: "DNS-over-HTTPS address must start with https://." };
+  }
+  if (!url.hostname) {
+    return { ok: false, message: DOH_URL_FORMAT_MESSAGE };
+  }
+  if (url.username || url.password) {
+    return { ok: false, message: "DNS-over-HTTPS address must not contain a user name or password." };
+  }
+  if (url.hash) {
+    return { ok: false, message: "DNS-over-HTTPS address must not contain a # fragment." };
+  }
+  return { ok: true };
+}
+
+/** The stored form of an endpoint: trimmed, so " https://… " and "https://…" are one setting. */
+export function normalizeDohUrl(value: string): string {
+  return value.trim();
+}
+
 export const MAX_PROXY_PROFILE_NAME_LENGTH = 64;
 
 /**

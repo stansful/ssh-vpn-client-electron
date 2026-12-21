@@ -34,6 +34,14 @@ export interface XrayConfigInput extends XrayOutboundOptions {
   localNetworkDirect?: boolean;
   /** The user's rules for the local network, which win over its direct rule; see {@link xrayLocalRuleOverrides}. */
   localRuleOverrides?: XrayLocalRuleOverrides;
+  /**
+   * A DNS-over-HTTPS endpoint Xray resolves names with, instead of the
+   * machine's resolver. "localhost" behind it is Xray's own spelling for the
+   * system resolver, so an endpoint that cannot be reached falls back to
+   * ordinary DNS rather than leaving every name unresolved. Omitted when DoH
+   * is off; Xray reads this only at start.
+   */
+  dohUrl?: string;
 }
 
 /**
@@ -218,6 +226,7 @@ export function buildXrayConfig(input: XrayConfigInput): string {
         : [])
     ],
     outbounds: [outbound, { tag: DIRECT_OUTBOUND_TAG, protocol: "freedom" }],
+    ...(input.dohUrl ? { dns: { servers: [input.dohUrl, "localhost"], queryStrategy: "UseIP" } } : {}),
     routing: {
       domainStrategy: resolvesLocalNames(input) ? "IPOnDemand" : "AsIs",
       rules: buildRoutingRules(input)

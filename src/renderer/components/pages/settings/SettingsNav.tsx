@@ -1,4 +1,4 @@
-import { Activity, Bell, Info, Monitor, Package, Palette, type LucideIcon } from "lucide-react";
+import { Activity, Bell, Globe, Info, Monitor, Package, Palette, type LucideIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { SettingsSection } from "../../../types.js";
 import { Icon } from "../../ui/index.js";
@@ -6,6 +6,7 @@ import { SECTION_LABELS, SETTINGS_SECTIONS, sectionElementId } from "./settings-
 
 const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   general: Monitor,
+  dns: Globe,
   notifications: Bell,
   appearance: Palette,
   diagnostics: Activity,

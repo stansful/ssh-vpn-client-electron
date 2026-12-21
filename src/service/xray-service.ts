@@ -27,6 +27,7 @@ import {
 } from "./tun-routing.js";
 import { NativeProcessAttribution, type ProcessAttribution } from "./process-attribution.js";
 import { buildXrayConfig, xrayLocalRuleOverrides, type XrayLocalRuleOverrides } from "../core/proxy/xray-config.js";
+import { dohConfigUrl, resolveDohEndpoint } from "./doh.js";
 import { parseHysteria2Link } from "../core/proxy/hysteria2-link.js";
 import type { ServiceEvent } from "../shared/ipc.js";
 import { proxyProtocolLabel } from "../shared/proxy-protocols.js";
@@ -187,6 +188,12 @@ export class XrayServiceBridge {
    * at start, so a change to them needs a restart.
    */
   private runningLocalRuleOverrides: string | undefined;
+  /**
+   * The DNS-over-HTTPS endpoint the running process's config carries, or ""
+   * for none. Xray reads its `dns` section only at start, so a change to it
+   * needs a restart.
+   */
+  private runningDohUrl = "";
   /** Lets a disconnect stop waiting for a TUN start in flight; see abandonTunStart. */
   private tunStartAbort: AbortController | undefined;
   private lastRequest: ProxyConnectRequest | undefined;
@@ -363,7 +370,9 @@ export class XrayServiceBridge {
         routingRules: update.routingRules,
         routingProxyDomains: update.routingProxyDomains,
         routingDirectDomains: update.routingDirectDomains,
-        checkEndpoint: update.checkEndpoint
+        checkEndpoint: update.checkEndpoint,
+        dohEnabled: update.dohEnabled,
+        dohUrl: update.dohUrl
       };
     }
     const routingGeneration = ++this.routingGeneration;
@@ -376,7 +385,7 @@ export class XrayServiceBridge {
       const request = this.lastRequest;
       const socksEndpoint = this.socksEndpoint;
       if (this.status.state === "Connected" && request && socksEndpoint) {
-        if (this.restartForLocalRuleChange(request)) {
+        if (this.restartForDohChange(request) || this.restartForLocalRuleChange(request)) {
           return;
         }
         this.appendDiagnostic(
@@ -534,7 +543,9 @@ export class XrayServiceBridge {
       let config: string;
       // The rules as they are now: a routing update may have landed since
       // this attempt began.
-      const localRuleOverrides = localRuleOverridesFor((this.lastRequest ?? request).routingRules);
+      const configSource = this.lastRequest ?? request;
+      const localRuleOverrides = localRuleOverridesFor(configSource.routingRules);
+      const dohUrl = dohConfigUrl(configSource.dohEnabled, configSource.dohUrl);
       try {
         config = buildXrayConfig({
           rawUri: request.secrets.rawUri,
@@ -544,7 +555,8 @@ export class XrayServiceBridge {
           httpPort: httpEndpoint.port,
           xrayVersion,
           localNetworkDirect: localRuleOverrides !== undefined,
-          localRuleOverrides
+          localRuleOverrides,
+          dohUrl
         });
       } catch (error) {
         throw new XrayRestartBlockedError(error instanceof Error ? error.message : String(error));
@@ -556,6 +568,7 @@ export class XrayServiceBridge {
       acquiredProcess = processHandle;
       this.process = processHandle;
       this.runningLocalRuleOverrides = JSON.stringify(localRuleOverrides);
+      this.runningDohUrl = dohUrl ?? "";
       this.attachProcessLogging(processHandle, generation);
       processHandle.on("error", (error) => this.handleXrayFailure(processHandle, generation, error));
       // A process that died before reading its config reports that through
@@ -965,6 +978,32 @@ export class XrayServiceBridge {
    * the change waits, and is caught up with by the next Xray start, or by the
    * first routing apply that ends on the proxy path (its callers ask again).
    */
+  /**
+   * Xray reads its `dns` section only at start, so a change to the DoH
+   * endpoint needs a restart - on every path, since the section is what Xray
+   * resolves with whatever the inbound. Unlike the local-network rules it is
+   * not confined to the HTTP inbound, so there is no path on which the
+   * change can simply wait. Returns whether a restart was started.
+   */
+  private restartForDohChange(request: ProxyConnectRequest): boolean {
+    const next = dohConfigUrl(request.dohEnabled, request.dohUrl) ?? "";
+    if (!this.process || this.status.state !== "Connected" || next === this.runningDohUrl) {
+      return false;
+    }
+    this.appendDiagnostic(
+      "info",
+      "The DNS-over-HTTPS endpoint changed, which Xray reads only at start: restarting Xray, with routing held until it is back."
+    );
+    if (!this.routingHeld) {
+      this.heldRoutingEndpoints = [this.socksEndpoint, this.httpEndpoint].filter(
+        (endpoint): endpoint is { host: string; port: number } => endpoint !== undefined
+      );
+    }
+    this.holdRouting();
+    this.restart();
+    return true;
+  }
+
   private restartForLocalRuleChange(request: ProxyConnectRequest): boolean {
     if (
       !this.process ||
@@ -1194,6 +1233,16 @@ export class XrayServiceBridge {
       return false;
     }
 
+    const doh = await resolveDohEndpoint(request.dohEnabled, request.dohUrl);
+    if (generation !== this.processRoutingGeneration || !this.isRoutingApplicable()) {
+      return false;
+    }
+    if (request.dohEnabled === true && !doh) {
+      this.appendDiagnostic(
+        "warning",
+        "DNS-over-HTTPS is on, but its endpoint could not be prepared; DNS queries go to the network's resolver."
+      );
+    }
     this.tunStartAttempted = true;
     const abort = new AbortController();
     this.tunStartAbort = abort;
@@ -1220,6 +1269,7 @@ export class XrayServiceBridge {
         ...(this.executablePath && this.process?.pid
           ? { directProcesses: [{ pid: this.process.pid, name: path.win32.basename(this.executablePath) }] }
           : {}),
+        ...(doh ? { dohUrl: doh.url, dohAddresses: doh.addresses } : {}),
         udpSupported: true,
         enforceIpv6: true,
         adapterName: TUN_ADAPTER_NAME,
